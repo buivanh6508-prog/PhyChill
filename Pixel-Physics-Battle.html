@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pixel Physics Battle</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;font-family:'Courier New',monospace;letter-spacing:1px}
+  body{background:#0a0a1a;color:#e6e6e6;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;padding:16px;gap:12px;overflow:hidden}
+  h1{color:#00ff88;font-size:16px;text-align:center;letter-spacing:2px;text-shadow:0 0 10px #00ff88}
+  canvas{background:#12122a;border:3px solid #00ff88;border-radius:6px;box-shadow:0 0 20px rgba(0,255,136,.35);width:100%;height:auto;display:block}
+  #ui{display:flex;flex-direction:column;align-items:center;gap:8px;width:100%;max-width:720px}
+  #hp{display:flex;justify-content:space-between;align-items:center;width:100%}
+  .side{display:flex;align-items:center;gap:8px;font-size:10px}
+  .bar{width:160px;height:16px;background:#2a2a3a;border-radius:8px;overflow:hidden;border:1px solid #444}
+  .fill{height:100%;width:100%;transition:width .4s}
+  #pFill{background:linear-gradient(90deg,#00ff88,#00cc66)}
+  #eFill{background:linear-gradient(90deg,#ff4757,#cc2233)}
+  #qp{display:none;width:100%;max-width:720px;background:#12122a;border:2px solid #00b4ff;border-radius:8px;padding:14px;box-shadow:0 0 15px rgba(0,180,255,.35)}
+  #qt{color:#00b4ff;font-size:13px;margin-bottom:12px;line-height:1.5}
+  #opt{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .opt{background:#1a1a3a;border:2px solid #00b4ff;color:#e6e6e6;border-radius:6px;padding:10px 8px;cursor:pointer;font-size:11px;transition:.15s}
+  .opt:hover:not(:disabled){background:#2a2a5a;transform:translateY(-1px)}
+  .opt.correct{background:#00ff88;border-color:#00ff88;color:#000}
+  .opt.wrong{background:#ff4757;border-color:#ff4757;color:#fff}
+  #log{display:none;width:100%;max-width:720px;height:80px;background:#12122a;border:1px solid #333;border-radius:6px;padding:8px 12px;overflow-y:auto;font-size:11px;line-height:1.6}
+  #btn{display:none;margin-top:6px;background:#00ff88;border:none;border-radius:6px;padding:12px 32px;font-size:14px;font-weight:bold;color:#000;cursor:pointer;font-family:'Courier New',monospace;letter-spacing:2px}
+</style>
+</head>
+<body>
+<h1>⚡ PIXEL PHYSICS BATTLE ⚡</h1>
+
+<canvas id="c" width="720" height="400"></canvas>
+
+<div id="ui">
+  <div id="hp">
+    <div class="side"><span class="label">PLAYER</span><div class="bar"><div class="fill" id="pFill"></div></div></div>
+    <div class="side"><div class="bar"><div class="fill" id="eFill"></div></div><span class="label">ENEMY</span></div>
+  </div>
+  <div id="qp"><div id="qt"></div><div id="opt"></div></div>
+  <div id="log"></div>
+  <button id="btn" onclick="nextQuestion()">TIẾP THEO</button>
+</div>
+
+<div id="level-overlay">
+  <div id="msg"></div>
+  <button id="close-game" onclick="backToMenu()">VỀ MENU</button>
+</div>
+
+<script>
+// ===== DỮ LIỆU =====
+const QUESTIONS = [
+  {q:"Đơn vị SI của lực là gì?", o:["Newton","Joule","Watt","Pascal"], a:0},
+  {q:"Tốc độ ánh sáng trong chân không xấp xỉ?", o:["3×10⁸ m/s","3×10⁶ m/s","3×10⁵ km/s","3×10⁷ m/s"], a:0},
+  {q:"Lực trọng lực Trái Đất kéo vật gọi là?", o:["Trọng lực","Lực đẩy","Lực ma sát","Lực cản"], a:0},
+  {q:"Định luật II Newton: F = ?", o:["ma","mv","m/a","m+a"], a:0},
+  {q:"Đơn vị đo công suất là?", o:["Watt","Joule","Newton","Volt"], a:0}
+];
+let currentQ = 0;
+let playerHP = 100, enemyHP = 100;
+let phase = "idle"; // idle | question | attack | hurt | over | win
+let particles = [];
+
+// ===== Canvas setup ====
+const cvs = document.getElementById('c');
+const ctx = cvs.getContext('2d');
+const W = cvs.width, H = cvs.height;
+const pFill = document.getElementById('pFill');
+const eFill = document.getElementById('eFill');
+const qtEl = document.getElementById('qt');
+const optEl = document.getElementById('opt');
+const qpEl = document.getElementById('qp');
+const logEl = document.getElementById('log');
+const btnEl = document.getElementById('btn');
+
+// ===== DRAW ====
+function drawRect(x,y,w,h,col){ctx.fillStyle=col;ctx.fillRect(x,y,w,h)}
+function drawPlayer(hurt){
+  ctx.fillStyle='#00ff88';
+  ctx.fillRect(128,H-160,24,20);
+  ctx.fillRect(126,H-138,28,26);
+  ctx.fillRect(128,H-110,8,16);
+  ctx.fillRect(144,H-110,8,16);
+  ctx.fillStyle='#0a0a1a';
+  if(hurt){ctx.fillRect(140,H-152,7,3);ctx.fillRect(151,H-152,7,3)}
+  else{ctx.fillRect(141,H-155,6,8);ctx.fillRect(151,H-155,6,8);ctx.fillRect(143,H-145,10,2)}
+}
+function drawEnemy(hurt){
+  ctx.fillStyle='#ff4757';
+  ctx.fillRect(474,H-170,6,14);
+  ctx.fillRect(500,H-170,6,14);
+  ctx.fillRect(476,H-160,28,22);
+  ctx.fillRect(474,H-138,32,26);
+  ctx.fillRect(478,H-110,8,14);
+  ctx.fillRect(494,H-110,8,14);
+  ctx.fillStyle='#fff';
+  if(hurt){ctx.fillRect(487,H-151,8,3);ctx.fillRect(497,H-151,8,3)}
+  else{ctx.fillRect(487,H-154,8,8);ctx.fillRect(497,H-154,8,8);ctx.fillStyle='#0a0a1a';ctx.fillRect(489,H-152,4,4);ctx.fillRect(499,H-152,4,4)}
+}
+
+// ===== PARTICLES ====
+function spawn(x,y,col,count){
+  for(let i=0;i<count;i++){
+    particles.push({
+      x:x+(Math.random()-0.5)*20,
+      y:y+(Math.random()-0.5)*20,
+      vx:(Math.random()-0.5)*6,
+      vy:(Math.random()-0.5)*5-1,
+      life:1,
+      col,
+      size:3+Math.random()*5
+    });
+  }
+}
+function updateParticles(){
+  particles = particles.filter(p=>{p.x+=p.vx;p.y+=p.vy;p.vy+=0.25;p.life-=0.025;return p.life>0});
+  particles.forEach(p=>{
+    ctx.globalAlpha=Math.max(0,p.life);
+    ctx.fillStyle=p.col;
+    ctx.fillRect(p.x,p.y,p.size,p.size);
+  });
+  ctx.globalAlpha=1;
+}
+
+// ===== GAME LOOP ====
+function loop(){
+  ctx.fillStyle='#12122a';ctx.fillRect(0,0,W,H);
+  // grid
+  ctx.strokeStyle='#1a1a3a';ctx.lineWidth=1;
+  for(let i=0;i<W;i+=40){ctx.beginPath();ctx.moveTo(i,0);ctx.lineTo(i,H);ctx.stroke()}
+  for(let j=0;j<H;j+=40){ctx.beginPath();ctx.moveTo(0,j);ctx.lineTo(W,j);ctx.stroke()}
+  // ground
+  ctx.fillStyle='#1a2a1a';ctx.fillRect(0,H-60,W,60);
+  ctx.fillStyle='#234d23';ctx.fillRect(0,H-60,W,4);
+  // VS text
+  ctx.fillStyle='rgba(255,255,255,0.08)';ctx.font='bold 60px Courier New';ctx.textAlign='center';ctx.fillText('VS',W/2,H/2+20);
+  // characters
+  const playerHurt = phase==='eAtk';
+  const enemyHurt = phase==='pAtk';
+  drawPlayer(playerHurt);
+  drawEnemy(enemyHurt);
+  // attack effects
+  if(phase==='pAtk'){
+    ctx.fillStyle='#ffe700';
+    ctx.fillRect(230,H-130,200,6);
+  }
+  if(phase==='eAtk'){
+    ctx.fillStyle='#ff4757';
+    ctx.fillRect(310,H-130,180,6);
+  }
+  // particles
+  updateParticles();
+  requestAnimationFrame(loop);
+}
+loop();
+
+// ===== LOG & HP ====
+function addLog(t,c='#888'){
+  const d=document.createElement('div');
+  d.textContent='> '+t;
+  d.style.color=c;
+  logEl.appendChild(d);
+  logEl.scrollTop=logEl.scrollHeight;
+}
+function updateHP(){
+  pFill.style.width=Math.max(0,playerHP)+'%';
+  eFill.style.width=Math.max(0,enemyHP)+'%';
+}
+
+// ==== QUESTION ====
+function showQuestion(){
+  if(currentQ>=QUESTIONS.length){winGame();return}
+  const q = QUESTIONS[currentQ];
+  qtEl.textContent = `[Màn 1] ${q.q}`;
+  optEl.innerHTML = '';
+  q.o.forEach((txt,i)=>{
+    const b=document.createElement('button');
+    b.className='opt';
+    b.textContent = String.fromCharCode(65+i)+'. '+txt;
+    b.onclick=()=>answer(i);
+    optEl.appendChild(b);
+  });
+  qpEl.style.display='block';
+  logEl.style.display='block';
+  phase='question';
+}
+
+// ==== ANSWER ====
+function answer(idx){
+  if(phase!=='question' || phase=='attack')return;
+  const q = QUESTIONS[currentQ];
+  const bs = optEl.querySelectorAll('.opt');
+  bs.forEach(b=>b.disabled=true);
+  if(idx===q.a){
+    addLog('✓ ĐÚNG! Tấn công quái!','#0f0');
+    playerAttack();
+  }else{
+    addLog('✗ SAI! Đáp án: '+q.o[q.a],'#f44');
+    enemyAttack();
+  }
+  setTimeout(()=>{qpEl.style.display='none';logEl.style.display='none';phase='idle';nextQuestion();},900);
+}
+
+// ==== COMBAT ====
+function playerAttack(){
+  phase='attack';
+  spawn(260,H-140,'#0f0',30);
+  setTimeout(()=>{
+    enemyHP-=8;
+    updateHP();
+    setTimeout(()=>{
+      if(enemyHP<=0){winGame();return;}
+      phase='idle';
+      nextQuestion();
+    },600);
+  },500);
+}
+function enemyAttack(){
+  phase='attack';
+  spawn(500,H-140,'#ff4757',30);
+  setTimeout(()=>{
+    playerHP-=10;
+    updateHP();
+    setTimeout(()=>{
+      if(playerHP<=0){gameOver();return;}
+      phase='idle';
+      nextQuestion();
+    },600);
+  },500);
+}
+
+// ==== ENDING ====
+function winGame(){
+  phase='win';
+  qpEl.style.display='none';
+  logEl.style.display='none';
+  btnEl.style.display='none';
+  document.getElementById('msg').innerText='🏆 THẮNG! Bạn là nhà vật lý thật sự!';
+  document.getElementById('close-game').style.display='inline-block';
+}
+function gameOver(){
+  phase='over';
+  qpEl.style.display='none';
+  logEl.style.display='none';
+  btnEl.style.display='none';
+  document.getElementById('msg').innerText='☠ THUA! Thử lại maneu này.';
+  document.getElementById('close-game').style.display='inline-block';
+}
+
+// ==== INIT ====
+function start(){
+  playerHP=100; enemyHP=100; currentQ=0; phase='idle';
+  pFill.style.width=playerHP+'%'; eFill.style.width=enemyHP+'%';
+  logEl.innerHTML=''; logEl.style.display='none'; qpEl.style.display='none'; btnEl.style.display='none';
+  showQuestion();
+}
+start();
+</script>
+</body>
+</html>
